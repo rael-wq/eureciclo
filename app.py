@@ -980,4 +980,3 @@ elif pagina_selecionada == "🛡️ Visão de Cobertura":
     renderizar_visao_cobertura()
 elif pagina_selecionada == "📅 Cronograma 2S26":
     renderizar_cronograma_2s26()
-```[cite: 4, 7]
