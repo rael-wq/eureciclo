@@ -184,6 +184,25 @@ def converter_valor_num(val):
     except ValueError:
         return 0.0
 
+def limpar_ano_base(val):
+    if pd.isna(val):
+        return ""
+    s = str(val).strip()
+    if s.endswith(".0"):
+        s = s[:-2]
+    return s
+
+def ordenar_anos_base(lista_anos):
+    def chave_ordem(a):
+        s = str(a).strip()
+        if s.startswith("<"):
+            return (0, 0, s)
+        nums = "".join(c for c in s if c.isdigit())
+        if nums:
+            return (1, int(nums), s)
+        return (2, 0, s)
+    return sorted(lista_anos, key=chave_ordem)
+
 def colorir_celula_quebra(val):
     if not isinstance(val, (int, float)) or pd.isna(val):
         return ''
@@ -323,6 +342,9 @@ def carregar_dados_demanda():
     
     df.columns = [str(col).replace('.1', '').strip() for col in df.columns]
     df = df.dropna(subset=['SKU'])
+
+    if 'Ano Base' in df.columns:
+        df['Ano Base'] = df['Ano Base'].apply(limpar_ano_base)
     
     for col in COLUNAS_NUMERICAS_DEMANDA:
         if col in df.columns:
@@ -333,18 +355,32 @@ def carregar_dados_demanda():
 @st.cache_data(ttl=600)
 def carregar_dados_cobertura():
     conn = st.connection("gsheets", type=GSheetsConnection)
-    df_raw = conn.read(worksheet="Cobertura / SKU (total)", skiprows=17)
+    # Lê sem cabeçalho para localizar dinamicamente a linha onde está a tabela detalhada ('SKU')
+    df_raw = conn.read(worksheet="Cobertura / SKU (total)", header=None)
     
-    df = df_raw.copy()
-    df.columns = [str(col).replace('.1', '').strip() for col in df.columns]
+    header_idx = 27  # Padrão atual (linha 28 da planilha)
+    for idx, row in df_raw.iterrows():
+        valores_linha = [str(v).strip() for v in row.values if pd.notna(v)]
+        if 'SKU' in valores_linha and 'UF' in valores_linha:
+            header_idx = idx
+            break
+
+    df = df_raw.iloc[header_idx + 1:].copy()
+    df.columns = [str(col).replace('.1', '').strip() for col in df_raw.iloc[header_idx].values]
+    df = df.loc[:, df.columns != 'nan'].copy()
     
     if 'SKU' in df.columns:
         df = df.dropna(subset=['SKU'])
+        df = df[df['SKU'].astype(str).str.strip().str.upper() != 'SKU']
+
+    if 'Ano Base' in df.columns:
+        df['Ano Base'] = df['Ano Base'].apply(limpar_ano_base)
     
     for col in COLUNAS_NUMERICAS_COBERTURA:
         if col in df.columns:
-            df[col] = df[col].apply(converter_valor_num) 
-    return df
+            df[col] = df[col].apply(converter_valor_num)
+            
+    return df.reset_index(drop=True)
 
 @st.cache_data(ttl=600)
 def carregar_dados_cronograma():
@@ -397,7 +433,8 @@ def renderizar_visao_demanda():
     st.markdown("Gestão executiva de demanda e saldo por SKU.")
 
     st.sidebar.header("Filtros de Demanda")
-    ano_selecionado = st.sidebar.multiselect("Ano Base", sorted(df['Ano Base'].dropna().astype(str).unique()), key="dem_ano")
+    anos_dem_unicos = [a for a in df['Ano Base'].dropna().astype(str).unique() if a != ""]
+    ano_selecionado = st.sidebar.multiselect("Ano Base", ordenar_anos_base(anos_dem_unicos), key="dem_ano")
     uf_selecionada = st.sidebar.multiselect("Estado (UF)", sorted(df['UF'].dropna().unique()), key="dem_uf")
     material_selecionado = st.sidebar.multiselect("Material", sorted(df['material'].dropna().unique()), key="dem_mat")
 
@@ -560,7 +597,8 @@ def renderizar_visao_cobertura():
     st.markdown("Análise detalhada de Quebras e Déficit por SKU.")
 
     st.sidebar.header("Filtros de Cobertura")
-    ano_selecionado = st.sidebar.multiselect("Ano Base", sorted(df['Ano Base'].dropna().astype(str).unique()), key="cob_ano")
+    anos_cob_unicos = [a for a in df['Ano Base'].dropna().astype(str).unique() if a != ""]
+    ano_selecionado = st.sidebar.multiselect("Ano Base", ordenar_anos_base(anos_cob_unicos), key="cob_ano")
     uf_selecionada = st.sidebar.multiselect("Estado (UF)", sorted(df['UF'].dropna().unique()), key="cob_uf")
     material_selecionado = st.sidebar.multiselect("Material", sorted(df['material'].dropna().unique()), key="cob_mat")
 
