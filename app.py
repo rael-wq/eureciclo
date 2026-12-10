@@ -355,31 +355,29 @@ def carregar_dados_demanda():
 @st.cache_data(ttl=600)
 def carregar_dados_cobertura():
     conn = st.connection("gsheets", type=GSheetsConnection)
-    # Lê sem cabeçalho para localizar dinamicamente a linha onde está a tabela detalhada ('SKU')
-    df_raw = conn.read(worksheet="Cobertura / SKU (total)", header=None)
-    
-    header_idx = 27  # Padrão atual (linha 28 da planilha)
-    for idx, row in df_raw.iterrows():
-        valores_linha = [str(v).strip() for v in row.values if pd.notna(v)]
-        if 'SKU' in valores_linha and 'UF' in valores_linha:
-            header_idx = idx
-            break
+    df_raw = conn.read(worksheet="Cobertura / SKU (total)", skiprows=27)
 
-    df = df_raw.iloc[header_idx + 1:].copy()
-    df.columns = [str(col).replace('.1', '').strip() for col in df_raw.iloc[header_idx].values]
-    df = df.loc[:, df.columns != 'nan'].copy()
-    
-    if 'SKU' in df.columns:
-        df = df.dropna(subset=['SKU'])
-        df = df[df['SKU'].astype(str).str.strip().str.upper() != 'SKU']
+    df = df_raw.copy()
+    df.columns = [str(col).replace(".1", "").strip() for col in df.columns]
 
-    if 'Ano Base' in df.columns:
-        df['Ano Base'] = df['Ano Base'].apply(limpar_ano_base)
-    
+    mapa_colunas = {c.lower(): c for c in df.columns}
+    if "ano base" in mapa_colunas and "Ano Base" not in df.columns:
+        df.rename(columns={mapa_colunas["ano base"]: "Ano Base"}, inplace=True)
+
+    if "SKU" in df.columns:
+        df = df.dropna(subset=["SKU"])
+        df = df[df["SKU"].astype(str).str.strip().str.upper() != "SKU"]
+
+    if "Ano Base" in df.columns:
+        df["Ano Base"] = df["Ano Base"].apply(limpar_ano_base)
+    else:
+        st.error(f"Coluna 'Ano Base' não encontrada. Colunas lidas: {list(df.columns)}")
+        return pd.DataFrame(columns=["UF", "material", "SKU", "Ano Base"] + COLUNAS_NUMERICAS_COBERTURA)
+
     for col in COLUNAS_NUMERICAS_COBERTURA:
         if col in df.columns:
             df[col] = df[col].apply(converter_valor_num)
-            
+
     return df.reset_index(drop=True)
 
 @st.cache_data(ttl=600)
@@ -597,7 +595,7 @@ def renderizar_visao_cobertura():
     st.markdown("Análise detalhada de Quebras e Déficit por SKU.")
 
     st.sidebar.header("Filtros de Cobertura")
-    anos_cob_unicos = [a for a in df['Ano Base'].dropna().astype(str).unique() if a != ""]
+    anos_cob_unicos = [a for a in df.get("Ano Base", pd.Series(dtype=str)).dropna().astype(str).unique() if a != ""]
     ano_selecionado = st.sidebar.multiselect("Ano Base", ordenar_anos_base(anos_cob_unicos), key="cob_ano")
     uf_selecionada = st.sidebar.multiselect("Estado (UF)", sorted(df['UF'].dropna().unique()), key="cob_uf")
     material_selecionado = st.sidebar.multiselect("Material", sorted(df['material'].dropna().unique()), key="cob_mat")
@@ -982,3 +980,4 @@ elif pagina_selecionada == "🛡️ Visão de Cobertura":
     renderizar_visao_cobertura()
 elif pagina_selecionada == "📅 Cronograma 2S26":
     renderizar_cronograma_2s26()
+```[cite: 4, 7]
