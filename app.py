@@ -344,7 +344,8 @@ def carregar_dados_cobertura():
     for col in COLUNAS_NUMERICAS_COBERTURA:
         if col in df.columns:
             df[col] = df[col].apply(converter_valor_num)
-            
+           if 'Ano Base' in df.columns:
+    df['Ano Base'] = df['Ano Base'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip() 
     return df
 
 @st.cache_data(ttl=600)
